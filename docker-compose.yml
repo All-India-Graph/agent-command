@@ -1,0 +1,45 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agent-command-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agent_command}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent_command_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agent_command}
+    ports:
+      - "${POSTGRES_BIND_HOST:-127.0.0.1}:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agent_command} -d ${POSTGRES_DB:-agent_command}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hub:
+    build: ./hub
+    container_name: agent-command-hub
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-agent_command}:${POSTGRES_PASSWORD:-agent_command_dev}@postgres:5432/${POSTGRES_DB:-agent_command}
+    ports:
+      - "${HUB_PORT:-8000}:8000"
+
+volumes:
+  pgdata:

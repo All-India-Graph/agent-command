@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Agent Command — Mission Control</title>
+  <script>
+    (function() {
+      try {
+        const saved = localStorage.getItem('ac-theme');
+        if (saved === 'dark') document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #F6F7F9;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F1F3F6;
+      --bg-hover: #EBEEF3;
+      --border-subtle: #E5E7EB;
+      --border-strong: #D1D5DB;
+      --text-primary: #0B0F19;
+      --text-secondary: #4B5563;
+      --text-muted: #6B7280;
+      --card-shadow: 0 1px 2px rgba(11, 15, 25, 0.04), 0 0 0 1px rgba(11, 15, 25, 0.02);
+    }
+    html.dark {
+      --bg-canvas: #0B0D12;
+      --bg-surface: #12151D;
+      --bg-subtle: #181C27;
+      --bg-hover: #1F2433;
+      --border-subtle: #232836;
+      --border-strong: #32394C;
+      --text-primary: #F3F4F6;
+      --text-secondary: #A1A8B8;
+      --text-muted: #6E768A;
+      --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      -webkit-tap-highlight-color: transparent;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .surface-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--card-shadow);
+    }
+    .surface-header {
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .pulse-dot { animation: livePulse 2s ease-in-out infinite; }
+    .safe-pb { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+    /* ===== Live Command Graph Topology ===== */
+    .tp-stage {
+      --tp-bg:#FBFAF7; --tp-card:#FFFFFF; --tp-border:#E7E5E0; --tp-fg:#1C1B19; --tp-muted:#6B6A66;
+      position:relative; height:470px; min-width:880px; background:var(--tp-bg); overflow:hidden;
+    }
+    .dark .tp-stage {
+      --tp-bg:#12151D; --tp-card:#1A1F2B; --tp-border:#2A3142; --tp-fg:#E5E7EB; --tp-muted:#8B94A7;
+    }
+    .tp-scroll { overflow-x:auto; }
+    .tp-stage:fullscreen, .tp-stage.tp-full { height:100vh; min-width:0; }
+    .tp-stage.tp-full { position:fixed; inset:0; z-index:60; }
+    .tp-blob { position:absolute; border-radius:50%; filter:blur(38px); opacity:.20; pointer-events:none; transition:all .6s ease; }
+    .dark .tp-blob { opacity:.16; }
+    .tp-svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+    .tp-svg path { fill:none; transition:opacity .2s, stroke-width .4s; }
+    .tp-svg .tp-flow { stroke-dasharray:1.5 13; stroke-linecap:round; animation:tpFlow 1.6s linear infinite; }
+    .tp-svg .tp-flow.rev { animation-direction:reverse; }
+    @keyframes tpFlow { to { stroke-dashoffset:-29; } }
+    .tp-stage.tp-hl .tp-edge:not(.on) { opacity:.12; }
+    .tp-stage.tp-hl .tp-card:not(.on) { opacity:.45; }
+    .tp-hub { position:absolute; width:144px; margin:-46px 0 0 -72px; display:flex; flex-direction:column; align-items:center; gap:7px; }
+    .tp-hub-core {
+      position:relative; width:64px; height:64px; border-radius:18px; display:flex; align-items:center; justify-content:center;
+      background:linear-gradient(145deg,#FFF7E6,#FDE7BC); border:1px solid #EAB252; color:#B4690E;
+      box-shadow:0 0 0 7px rgba(234,178,82,.14), 0 0 0 15px rgba(234,178,82,.07);
+    }
+    .dark .tp-hub-core {
+      background:linear-gradient(145deg,#2A2112,#3A2A10); border-color:#B7791F; color:#FBBF24;
+      box-shadow:0 0 0 7px rgba(217,119,6,.16), 0 0 0 15px rgba(217,119,6,.07);
+    }
+    .tp-hub-name { font:600 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.14em; text-transform:uppercase; color:#B4690E; text-align:center; }
+    .tp-hub-name small { display:block; font-weight:400; letter-spacing:.02em; text-transform:none; color:var(--tp-muted); }
+    .dark .tp-hub-name { color:#FBBF24; }
+    .tp-hub.beat .tp-hub-core { animation:tpBeat 1.2s ease-out; }
+    @keyframes tpBeat { 0% { transform:scale(1); } 30% { transform:scale(1.07); } 100% { transform:scale(1); } }
+    .tp-hub-cap {
+      position:absolute; transform:translateX(-50%); white-space:nowrap; max-width:320px; overflow:hidden; text-overflow:ellipsis;
+      font:10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--tp-muted); background:var(--tp-card);
+      border:1px solid var(--tp-border); border-radius:999px; padding:5px 10px;
+    }
+    .tp-hub-cap b { color:#1F7A55; font-weight:500; }
+    .dark .tp-hub-cap b { color:#6EE7B7; }
+    .tp-cluster { position:absolute; }
+    .tp-label { text-align:center; font:600 10px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.16em; text-transform:uppercase; margin-bottom:8px; }
+    .tp-label small { display:block; font-weight:400; letter-spacing:.02em; text-transform:none; opacity:.8; }
+    .tp-cards { display:grid; grid-template-columns:repeat(var(--cols,1), 196px); gap:7px; }
+    .tp-card { background:var(--tp-card); border:1px solid var(--tp-border); border-radius:7px; padding:8px 11px; cursor:pointer; transition:opacity .2s, box-shadow .2s, transform .2s; }
+    .tp-card:hover { box-shadow:0 2px 10px rgba(0,0,0,.07); transform:translateY(-1px); }
+    .tp-name { display:flex; align-items:center; gap:7px; font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--tp-fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tp-name i, .tp-st i { flex:none; border-radius:50%; display:inline-block; }
+    .tp-name i { width:9px; height:9px; }
+    .tp-st { display:flex; align-items:center; gap:7px; margin-top:5px; font-size:12px; color:var(--tp-fg); opacity:.85; white-space:nowrap; overflow:hidden; }
+    .tp-st span { overflow:hidden; text-overflow:ellipsis; }
+    .tp-st i { width:6px; height:6px; background:#22A06B; }
+    .tp-st i.idle { background:#9CA3AF; }
+    .tp-st i.work { animation:tpDot 1.4s ease-in-out infinite; }
+    @keyframes tpDot { 50% { box-shadow:0 0 0 4px rgba(34,160,107,.18); } }
+    .tp-btn { position:absolute; z-index:3; background:var(--tp-card); border:1px solid var(--tp-border); color:var(--tp-muted); border-radius:8px; font-size:11px; }
+    .tp-btn:hover { color:var(--tp-fg); }
+    .tp-rest-list {
+      position:absolute; right:16px; bottom:40px; z-index:4; width:250px; max-height:220px; overflow:auto;
+      background:var(--tp-card); border:1px solid var(--tp-border); border-radius:8px; padding:6px 0;
+      font-size:11px; color:var(--tp-fg); box-shadow:0 6px 24px rgba(0,0,0,.08);
+    }
+    .tp-rest-list div { display:flex; justify-content:space-between; gap:8px; padding:4px 12px; }
+    .tp-rest-list span { color:var(--tp-muted); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; }
+    @media (prefers-reduced-motion: reduce) {
+      .tp-svg .tp-flow, .tp-hub.beat .tp-hub-core, .tp-st i.work { animation:none !important; }
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(107, 114, 128, 0.25); border-radius: 9999px; }
+
+    /* Dark-mode utility bridges */
+    html.dark .bg-white { background-color: #12151D !important; }
+    html.dark .bg-neutral-50, html.dark .bg-neutral-50\/70 { background-color: #181C27 !important; }
+    html.dark .bg-neutral-100 { background-color: #1F2433 !important; }
+    html.dark .border-neutral-200, html.dark .border-neutral-300 { border-color: #232836 !important; }
+    html.dark .border-neutral-100 { border-color: #1C212E !important; }
+    html.dark .divide-neutral-100 > :not([hidden]) ~ :not([hidden]) { border-color: #1D2230 !important; }
+    html.dark .text-neutral-900, html.dark .text-neutral-800 { color: #F3F4F6 !important; }
+    html.dark .text-neutral-700, html.dark .text-neutral-600 { color: #A1A8B8 !important; }
+    html.dark .text-neutral-500, html.dark .text-neutral-400 { color: #7C859B !important; }
+    html.dark .hover\:bg-neutral-50:hover, html.dark .hover\:bg-neutral-100:hover { background-color: #1F2433 !important; }
+    html.dark input, html.dark textarea, html.dark select {
+      background-color: #0E1118 !important;
+      color: #F3F4F6 !important;
+      border-color: #2A3142 !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex text-[13px] antialiased overflow-x-hidden">
+
+  <!-- MOBILE DRAWER BACKDROP -->
+  <div id="mobile-drawer-backdrop" onclick="closeDrawer()" class="hidden fixed inset-0 bg-neutral-950/45 backdrop-blur-[2px] z-30 lg:hidden"></div>
+
+  <!-- LEFT NAVIGATION RAIL -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-[256px] lg:w-[248px] bg-white dark:bg-[#12151D] border-r border-neutral-200 dark:border-[#232836] flex flex-col justify-between shrink-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:h-screen">
+    <div class="flex flex-col min-h-0 flex-1 overflow-y-auto">
+      <!-- BRAND HEADER -->
+      <div class="px-4 h-14 border-b border-neutral-200 dark:border-[#232836] flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-neutral-900 dark:bg-emerald-500/15 border border-neutral-800 dark:border-emerald-500/30 flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="5" r="2.2" />
+              <circle cx="5.5" cy="17.5" r="2.2" />
+              <circle cx="18.5" cy="17.5" r="2.2" />
+              <path d="M10.8 6.9L6.8 15.6M13.2 6.9l4 8.7M7.7 17.5h8.6" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div id="brand-name" class="font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 text-[13.5px] leading-tight truncate">Agent Command</div>
+            <div class="mono text-[10px] text-neutral-400 flex items-center gap-1.5 mt-0.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 pulse-dot inline-block"></span>
+              <span id="brand-subtitle" class="truncate">multi-agent mission control</span>
+            </div>
+          </div>
+        </div>
+        <button onclick="closeDrawer()" aria-label="Close navigation" class="lg:hidden p-1.5 -mr-1 rounded-md text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100">✕</button>
+      </div>
+
+      <!-- PRIMARY NAVIGATION -->
+      <div class="px-2.5 pt-3 pb-2">
+        <div class="px-2 pb-1.5 mono text-[10px] uppercase tracking-[0.07em] text-neutral-400 font-medium">Workspace</div>
+        <nav class="space-y-0.5 text-[12.5px]">
+          <button onclick="switchTab('flow')" id="nav-flow" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-neutral-900 text-white font-medium transition-colors">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <svg class="w-4 h-4 shrink-0 opacity-85" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
+              <span class="truncate">Command Graph</span>
+            </span>
+            <span id="badge-transfers" class="mono text-[10px] px-1.5 py-0.5 rounded-md bg-white/15 text-white">0</span>
+          </button>
+
+          <button onclick="switchTab('tasks')" id="nav-tasks" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span class="truncate">Tasks &amp; Traces</span>
+            </span>
+            <span id="badge-tasks" class="mono text-[10px] px-1.5 py-0.5 rounded-md bg-neutral-100 text-neutral-600">0</span>
+          </button>
+
+          <button onclick="switchTab('knowledge')" id="nav-knowledge" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>
+              <span class="truncate">Team Brain</span>
+            </span>
+            <span id="badge-kb" class="mono text-[10px] px-1.5 py-0.5 rounded-md bg-neutral-100 text-neutral-600">0</span>
+          </button>
+
+          <button onclick="switchTab('costs')" id="nav-costs" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors">
+            <span class="flex items-center gap-2.5 min-w-0">
+              <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+              <span class="truncate">Usage &amp; Cost</span>
+            </span>
+            <span id="badge-cost" class="mono text-[10px] font-medium text-emerald-700 dark:text-emerald-400">$0.00</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- CONNECTED AGENTS CONTROL STRIP -->
+      <div class="px-4 pt-3.5 pb-3 mt-1 border-t border-neutral-100 dark:border-[#1E2331]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-400 font-medium">Agents</span>
+          <span id="sidebar-agents-count" class="mono text-[10px] text-neutral-400">0 online</span>
+        </div>
+        <div id="sidebar-agents" class="space-y-1.5 text-xs"></div>
+        <div id="sidebar-roles" class="mt-2 pt-2 border-t border-neutral-100 text-[10px] mono text-neutral-500"></div>
+      </div>
+
+      <!-- OPTIONAL CUSTOM METRICS PANEL -->
+      <div id="sidebar-metrics-wrap" class="hidden px-4 pt-3.5 pb-4 border-t border-neutral-100 dark:border-[#1E2331]">
+        <div class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-400 font-medium mb-2">Custom Metrics</div>
+        <div id="sidebar-metrics" class="space-y-1.5 text-[11px] text-neutral-600 mono"></div>
+      </div>
+    </div>
+
+    <!-- SIDEBAR FOOTER: GLOBAL KILL-SWITCH -->
+    <div class="p-3 border-t border-neutral-200 dark:border-[#232836] space-y-2 safe-pb bg-neutral-50/50 dark:bg-[#0E1118]/60">
+      <button id="pause-btn" onclick="togglePause()" class="w-full flex items-center justify-center gap-2 text-xs py-2 px-3 rounded-lg border border-neutral-300 bg-neutral-900 text-white hover:bg-neutral-800 font-medium transition-all">
+        Pause All Workers
+      </button>
+      <div class="hidden lg:flex items-center justify-between px-1 mono text-[10px] text-neutral-400">
+        <span>Keys: 1–4 tabs</span>
+        <span>/ search · N task</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex flex-col min-w-0 w-full">
+    <header class="h-14 bg-white/90 dark:bg-[#12151D]/90 backdrop-blur-md border-b border-neutral-200 dark:border-[#232836] px-3 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <button onclick="openDrawer()" aria-label="Open navigation" class="lg:hidden p-1.5 -ml-1 rounded-lg text-neutral-600 hover:bg-neutral-100 shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
+        <h1 id="page-title" class="font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 text-[14px] truncate">Live Agent Command Graph &amp; Topology</h1>
+        <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 mono text-[10px] shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 pulse-dot"></span>
+          <span>Live · 4s</span>
+        </span>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="toggleTheme()" title="Toggle Light / Dark theme" aria-label="Toggle theme" class="p-2 rounded-lg border border-neutral-200 dark:border-[#2A3142] bg-white dark:bg-[#181C27] text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#212635] transition-colors">
+          <svg class="hidden dark:block w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/></svg>
+          <svg class="block dark:hidden w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+        </button>
+
+        <button onclick="openNewTaskModal()" class="inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 hover:bg-neutral-800 dark:hover:bg-white font-medium whitespace-nowrap transition-colors">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+          <span class="sm:hidden">Task</span>
+          <span class="hidden sm:inline">New Task</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="p-3 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto space-y-5">
+
+      <!-- VIEW 1: COMMAND GRAPH & TRANSFERS -->
+      <section id="view-flow" class="space-y-5">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="surface-card rounded-xl p-4 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Active Agents</span>
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            </div>
+            <div id="kpi-agents" class="text-xl sm:text-2xl font-semibold mono tracking-tight text-neutral-900 mt-2">0 / 0</div>
+            <div id="kpi-agents-sub" class="mono text-[10.5px] text-neutral-500 mt-1">0 working · 0 idle</div>
+          </div>
+
+          <div class="surface-card rounded-xl p-4 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Pipeline Tasks</span>
+              <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+            </div>
+            <div id="kpi-tasks" class="text-xl sm:text-2xl font-semibold mono tracking-tight text-neutral-900 mt-2">0</div>
+            <div id="kpi-tasks-sub" class="mono text-[10.5px] text-neutral-500 mt-1">0 active · 0 done</div>
+          </div>
+
+          <div class="surface-card rounded-xl p-4 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Team Brain</span>
+              <span class="w-2 h-2 rounded-full bg-teal-500"></span>
+            </div>
+            <div id="kpi-kb" class="text-xl sm:text-2xl font-semibold mono tracking-tight text-neutral-900 mt-2">0</div>
+            <div id="kpi-kb-sub" class="mono text-[10.5px] text-neutral-500 mt-1">shared knowledge nodes</div>
+          </div>
+
+          <div class="surface-card rounded-xl p-4 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Total Spend</span>
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+            </div>
+            <div id="kpi-spend" class="text-xl sm:text-2xl font-semibold mono tracking-tight text-emerald-700 dark:text-emerald-400 mt-2">$0.00</div>
+            <div id="kpi-spend-sub" class="mono text-[10.5px] text-neutral-500 mt-1">AI + infra telemetry</div>
+          </div>
+        </div>
+
+        <!-- LIVE COMMAND GRAPH TOPOLOGY -->
+        <div class="surface-card rounded-xl overflow-hidden">
+          <div class="surface-header px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-neutral-900 tracking-tight">Live Command Graph &amp; Knowledge Topology</span>
+              <span id="topo-updated" class="mono text-[10px] text-neutral-400"></span>
+            </div>
+            <span id="flow-summary-pill" class="mono text-[11px] text-neutral-500">0 live · 0 transfers</span>
+          </div>
+          <div class="tp-scroll">
+            <div id="tp-stage" class="tp-stage">
+              <div id="tp-blobs"></div>
+              <svg id="topology-svg" class="tp-svg"></svg>
+              <div id="tp-hub" class="tp-hub">
+                <div class="tp-hub-core">
+                  <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                    <path d="M9 9l7 7M23 8l-7 8M16 16l-8 8M16 16l9 7M9 9l14-1M8 24l17-1" stroke-opacity=".55"/>
+                    <circle cx="16" cy="16" r="3.4" fill="currentColor"/>
+                    <circle cx="9" cy="9" r="2.3" fill="currentColor"/>
+                    <circle cx="23" cy="8" r="2.3" fill="currentColor"/>
+                    <circle cx="8" cy="24" r="2.3" fill="currentColor"/>
+                    <circle cx="25" cy="23" r="2.3" fill="currentColor"/>
+                  </svg>
+                </div>
+                <div class="tp-hub-name">Team Brain<small id="tp-hub-sub"></small></div>
+              </div>
+              <div id="tp-hub-cap" class="tp-hub-cap"></div>
+              <div id="tp-clusters"></div>
+              <button id="tp-full" class="tp-btn" style="top:12px;right:12px;padding:6px 8px" title="Full screen" aria-label="Full screen">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+              </button>
+              <button id="tp-rest" class="tp-btn" style="right:16px;bottom:12px;padding:3px 9px;border-style:dashed" hidden></button>
+              <div id="tp-rest-list" class="tp-rest-list" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE TRANSFER & MESSAGE LEDGER -->
+        <div class="surface-card rounded-xl overflow-hidden">
+          <div class="surface-header px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-xs text-neutral-900">Agent Handoffs, Knowledge Sync &amp; Data Transfers</span>
+              <div class="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-[#12151D] border border-neutral-200 dark:border-[#2A3142] p-0.5 text-[11px]">
+                <button type="button" onclick="setTransferFilter('all')" id="tf-btn-all" class="px-2 py-0.5 rounded-md font-medium bg-neutral-900 text-white">All</button>
+                <button type="button" onclick="setTransferFilter('agent_handoff')" id="tf-btn-agent_handoff" class="px-2 py-0.5 rounded-md font-medium text-neutral-600 hover:text-neutral-900">Handoffs</button>
+                <button type="button" onclick="setTransferFilter('knowledge')" id="tf-btn-knowledge" class="px-2 py-0.5 rounded-md font-medium text-neutral-600 hover:text-neutral-900">Brain</button>
+                <button type="button" onclick="setTransferFilter('data_ingest')" id="tf-btn-data_ingest" class="px-2 py-0.5 rounded-md font-medium text-neutral-600 hover:text-neutral-900">Data</button>
+              </div>
+            </div>
+            <span class="mono text-[10.5px] text-neutral-400">POST /mcp/transfers/send</span>
+          </div>
+          <div class="divide-y divide-neutral-100" id="transfers-table"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: TASKS & TRACES -->
+      <section id="view-tasks" class="hidden space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div id="task-status-filters" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
+          <div class="relative w-full md:w-72">
+            <svg class="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <input id="task-search" oninput="renderTasks()" placeholder="Filter tasks, phases, agents... (/)" class="w-full bg-white border border-neutral-200 rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900/15" />
+          </div>
+        </div>
+
+        <div class="surface-card rounded-xl overflow-hidden">
+          <div class="surface-header px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+            <span class="font-semibold text-xs text-neutral-900">Pipeline Tasks — Click any row to inspect execution trace</span>
+            <span id="tasks-shown-count" class="mono text-[10.5px] text-neutral-500">0 tasks</span>
+          </div>
+          <div id="tasks-table" class="divide-y divide-neutral-100"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: TEAM BRAIN -->
+      <section id="view-knowledge" class="hidden space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div class="space-y-1">
+            <p class="text-xs text-neutral-500">Shared memory across agents. Every note tracks who wrote it and <strong class="text-neutral-800 dark:text-neutral-200">which agents consumed it</strong> via <code class="mono text-[11px]">/mcp/knowledge/search</code>.</p>
+            <div id="kb-type-filters" class="flex flex-wrap items-center gap-1.5 pt-1"></div>
+          </div>
+          <div class="relative w-full md:w-72 shrink-0">
+            <svg class="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <input id="kb-filter" oninput="renderKnowledge()" placeholder="Search topics, findings, tags..." class="w-full bg-white border border-neutral-200 rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900/15" />
+          </div>
+        </div>
+        <div id="knowledge-list" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+      </section>
+
+      <!-- VIEW 4: AI USAGE & COST TELEMETRY -->
+      <section id="view-costs" class="hidden space-y-5">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="surface-card rounded-xl p-4">
+            <div class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Avg Cost / Task</div>
+            <div id="ai-avg-cost" class="text-xl sm:text-2xl font-semibold mono text-neutral-900 mt-1.5">$0.0000</div>
+            <div id="ai-total-runs" class="mono text-[10.5px] text-neutral-500 mt-1">0 runs logged</div>
+          </div>
+          <div class="surface-card rounded-xl p-4">
+            <div class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Total AI Spend</div>
+            <div id="ai-total-cost" class="text-xl sm:text-2xl font-semibold mono text-emerald-700 dark:text-emerald-400 mt-1.5">$0.0000</div>
+            <div class="mono text-[10.5px] text-neutral-500 mt-1">tracked in Postgres</div>
+          </div>
+          <div class="surface-card rounded-xl p-4">
+            <div class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Total Tokens</div>
+            <div id="ai-total-tokens" class="text-xl sm:text-2xl font-semibold mono text-neutral-900 mt-1.5">0</div>
+            <div id="ai-token-split" class="mono text-[10.5px] text-neutral-500 mt-1">0 in · 0 out</div>
+          </div>
+          <div class="surface-card rounded-xl p-4">
+            <div class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-500">Avg Runtime</div>
+            <div id="ai-avg-duration" class="text-xl sm:text-2xl font-semibold mono text-neutral-900 mt-1.5">0s</div>
+            <div class="mono text-[10.5px] text-neutral-500 mt-1">per task execution</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="surface-card rounded-xl p-4 sm:p-5">
+            <div class="mono text-[10.5px] uppercase tracking-[0.07em] text-neutral-500 font-semibold mb-3">AI Cost by Agent</div>
+            <div id="ai-agent-breakdown" class="divide-y divide-neutral-100 text-xs"></div>
+          </div>
+          <div class="surface-card rounded-xl p-4 sm:p-5">
+            <div class="mono text-[10.5px] uppercase tracking-[0.07em] text-neutral-500 font-semibold mb-3">AI Cost by Model</div>
+            <div id="ai-model-breakdown" class="divide-y divide-neutral-100 text-xs"></div>
+          </div>
+        </div>
+
+        <div class="surface-card rounded-xl overflow-hidden">
+          <div class="surface-header px-4 py-3 flex items-center justify-between">
+            <span class="font-semibold text-xs text-neutral-900">Recent AI Agent Runs</span>
+            <span class="mono text-[10.5px] text-neutral-400">POST /mcp/usage/record</span>
+          </div>
+          <div id="ai-recent-runs" class="divide-y divide-neutral-100 text-xs"></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="surface-card rounded-xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+              <span class="mono text-[10.5px] uppercase tracking-[0.07em] text-neutral-500 font-semibold">Monthly Budget Kill-Switch</span>
+              <span id="infra-month-label" class="mono text-xs text-neutral-400"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-semibold mono mb-3 text-neutral-900" id="infra-mtd-big">$0.00 / $50.00</div>
+            <div class="w-full h-2.5 bg-neutral-100 dark:bg-[#1E2331] rounded-full overflow-hidden">
+              <div id="infra-bar" class="h-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <p class="text-xs text-neutral-500 mt-3 leading-relaxed">Budget webhook (<code class="mono text-[11px]">POST /api/webhooks/budget</code>). Hitting 100% automatically pauses all worker task claims.</p>
+          </div>
+          <div class="surface-card rounded-xl p-4 sm:p-5">
+            <div class="mono text-[10.5px] uppercase tracking-[0.07em] text-neutral-500 font-semibold mb-3">Infra Attribution by Service</div>
+            <div id="infra-breakdown" class="divide-y divide-neutral-100 text-xs"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MOBILE BOTTOM NAVIGATION BAR -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-[#12151D]/95 backdrop-blur-md border-t border-neutral-200 dark:border-[#232836] z-20 safe-pb">
+    <div class="grid grid-cols-4 text-[11px]">
+      <button onclick="switchTab('flow')" id="mnav-flow" class="flex flex-col items-center justify-center py-2 px-1 text-neutral-900 font-semibold border-t-2 border-neutral-900">
+        <span>Graph</span>
+        <span id="m-badge-transfers" class="mono text-[10px] text-neutral-500">0</span>
+      </button>
+      <button onclick="switchTab('tasks')" id="mnav-tasks" class="flex flex-col items-center justify-center py-2 px-1 text-neutral-500 border-t-2 border-transparent">
+        <span>Tasks</span>
+        <span id="m-badge-tasks" class="mono text-[10px] text-neutral-400">0</span>
+      </button>
+      <button onclick="switchTab('knowledge')" id="mnav-knowledge" class="flex flex-col items-center justify-center py-2 px-1 text-neutral-500 border-t-2 border-transparent">
+        <span>Brain</span>
+        <span id="m-badge-kb" class="mono text-[10px] text-neutral-400">0</span>
+      </button>
+      <button onclick="switchTab('costs')" id="mnav-costs" class="flex flex-col items-center justify-center py-2 px-1 text-neutral-500 border-t-2 border-transparent">
+        <span>Cost</span>
+        <span id="m-badge-cost" class="mono text-[10px] text-emerald-700">$0.00</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- RIGHT SLIDE-OVER TASK & TRACE INSPECTOR -->
+  <div id="inspector-backdrop" onclick="closeInspector()" class="hidden fixed inset-0 bg-neutral-950/35 backdrop-blur-[2px] z-30"></div>
+  <div id="inspector" class="hidden fixed inset-y-0 right-0 w-full sm:w-[460px] bg-white dark:bg-[#12151D] border-l border-neutral-200 dark:border-[#232836] shadow-2xl z-40 flex flex-col">
+    <div class="px-5 h-14 border-b border-neutral-200 dark:border-[#232836] flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+        <span class="mono text-[11px] font-semibold tracking-wider text-neutral-500 uppercase">Task Trace Inspector</span>
+      </div>
+      <button onclick="closeInspector()" aria-label="Close inspector" class="p-1.5 -mr-1.5 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100 text-sm">✕</button>
+    </div>
+    <div id="inspector-body" class="p-5 overflow-y-auto flex-1 space-y-5 safe-pb"></div>
+  </div>
+
+  <!-- NEW TASK MODAL -->
+  <div id="new-task-modal" onclick="if (event.target === this) closeNewTaskModal()" class="hidden fixed inset-0 bg-neutral-950/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
+    <div class="bg-white dark:bg-[#12151D] border border-neutral-200 dark:border-[#232836] rounded-t-2xl sm:rounded-xl p-5 w-full max-w-lg space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto safe-pb">
+      <div class="flex items-center justify-between border-b border-neutral-100 pb-3">
+        <div>
+          <h3 class="font-semibold text-sm text-neutral-900">New Pipeline Task</h3>
+          <p class="text-[11px] text-neutral-500 mt-0.5">Queued immediately as <span class="mono">ready</span> for connected agents.</p>
+        </div>
+        <button onclick="closeNewTaskModal()" aria-label="Close modal" class="p-1.5 -mr-1 rounded-lg text-neutral-400 hover:text-neutral-900 hover:bg-neutral-100">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="nt-title" class="block mono text-[10px] uppercase tracking-wider text-neutral-500 mb-1">Task Title</label>
+          <input id="nt-title" placeholder="e.g. Implement OAuth2 callback handler" class="w-full border border-neutral-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900/15" />
+        </div>
+        <div>
+          <label for="nt-desc" class="block mono text-[10px] uppercase tracking-wider text-neutral-500 mb-1">Specification &amp; Acceptance Criteria</label>
+          <textarea id="nt-desc" rows="3" placeholder="Context, files, acceptance criteria..." class="w-full border border-neutral-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-neutral-900/15"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label for="nt-phase" class="block mono text-[10px] uppercase tracking-wider text-neutral-500 mb-1">Phase / Milestone</label>
+            <input id="nt-phase" value="General" class="w-full border border-neutral-200 rounded-lg px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label for="nt-difficulty" class="block mono text-[10px] uppercase tracking-wider text-neutral-500 mb-1">Difficulty</label>
+            <select id="nt-difficulty" class="w-full border border-neutral-200 rounded-lg px-2.5 py-2 text-xs bg-white">
+              <option value="easy">easy</option>
+              <option value="medium" selected>medium</option>
+              <option value="hard">hard</option>
+            </select>
+          </div>
+          <div>
+            <label for="nt-skills" class="block mono text-[10px] uppercase tracking-wider text-neutral-500 mb-1">Required Skills</label>
+            <input id="nt-skills" placeholder="python,frontend" class="w-full border border-neutral-200 rounded-lg px-3 py-2 text-xs" />
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-neutral-100">
+        <button onclick="closeNewTaskModal()" class="px-3.5 py-2 text-xs rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-50">Cancel</button>
+        <button onclick="submitNewTask()" class="px-4 py-2 text-xs font-medium rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 hover:bg-neutral-800">Create Task</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let STATE = null;
+    let ACTIVE_TAB = 'flow';
+    let ACTIVE_TASK_ID = null;
+    let TRANSFER_FILTER = 'all';
+    let TASK_STATUS_FILTER = 'all';
+    let KB_TYPE_FILTER = 'all';
+
+    const TITLES = {
+      flow: 'Live Agent Command Graph & Topology',
+      tasks: 'Pipeline Tasks & Execution Trace Inspector',
+      knowledge: 'Shared Team Brain (Knowledge Nodes)',
+      costs: 'AI Usage, Token & Budget Telemetry'
+    };
+
+    const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtBytes = (b) => !b ? '0 B' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? (b / 1e3).toFixed(1) + ' KB' : b + ' B';
+    const fmtTokens = (n) => !n ? '0' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n);
+    const fmtDur = (s) => { const sec = Math.round(Number(s || 0)); return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`; };
+
+    function toggleTheme() {
+      const dark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem('ac-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    }
+
+    function openDrawer() {
+      document.getElementById('sidebar').classList.remove('-translate-x-full');
+      document.getElementById('mobile-drawer-backdrop').classList.remove('hidden');
+    }
+
+    function closeDrawer() {
+      document.getElementById('sidebar').classList.add('-translate-x-full');
+      document.getElementById('mobile-drawer-backdrop').classList.add('hidden');
+    }
+
+    function openNewTaskModal() {
+      document.getElementById('new-task-modal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('nt-title').focus(), 40);
+    }
+
+    function closeNewTaskModal() {
+      document.getElementById('new-task-modal').classList.add('hidden');
+    }
+
+    function switchTab(tab) {
+      ACTIVE_TAB = tab;
+      ['flow', 'tasks', 'knowledge', 'costs'].forEach(t => {
+        document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+        const nav = document.getElementById('nav-' + t);
+        if (nav) {
+          nav.className = t === tab
+            ? 'w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 font-medium transition-colors'
+            : 'w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors';
+        }
+        const mnav = document.getElementById('mnav-' + t);
+        if (mnav) {
+          mnav.className = t === tab
+            ? 'flex flex-col items-center justify-center py-2 px-1 text-neutral-900 font-semibold border-t-2 border-neutral-900'
+            : 'flex flex-col items-center justify-center py-2 px-1 text-neutral-500 border-t-2 border-transparent';
+        }
+      });
+      document.getElementById('page-title').textContent = TITLES[tab] || 'Agent Command';
+      closeDrawer();
+      if (tab === 'flow') requestAnimationFrame(tpDrawEdges);
+    }
+
+    function setTransferFilter(f) {
+      TRANSFER_FILTER = f;
+      ['all', 'agent_handoff', 'knowledge', 'data_ingest'].forEach(k => {
+        const b = document.getElementById('tf-btn-' + k);
+        if (!b) return;
+        b.className = k === f
+          ? 'px-2 py-0.5 rounded-md font-medium bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950'
+          : 'px-2 py-0.5 rounded-md font-medium text-neutral-600 hover:text-neutral-900';
+      });
+      renderTransfers();
+    }
+
+    async function loadState() {
+      try {
+        const r = await fetch('/api/state');
+        if (!r.ok) return;
+        STATE = await r.json();
+        renderAll();
+      } catch (e) {}
+    }
+
+    function renderAll() {
+      if (STATE.branding) {
+        document.getElementById('brand-name').textContent = STATE.branding.name || 'Agent Command';
+        document.getElementById('brand-subtitle').textContent = STATE.branding.subtitle || 'multi-agent mission control';
+        document.title = `${STATE.branding.name || 'Agent Command'} — Mission Control`;
+      }
+
+      const infraUsd = Number(STATE.infra_cost?.mtd_usd || 0);
+      const aiUsd = Number((STATE.ai_cost && STATE.ai_cost.total_cost_usd) || 0);
+      const totalSpend = infraUsd + aiUsd;
+      const costStr = '$' + totalSpend.toFixed(2);
+
+      document.getElementById('badge-transfers').textContent = STATE.transfers.length;
+      document.getElementById('badge-tasks').textContent = STATE.tasks.length;
+      document.getElementById('badge-kb').textContent = STATE.knowledge.length;
+      document.getElementById('badge-cost').textContent = costStr;
+
+      document.getElementById('m-badge-transfers').textContent = STATE.transfers.length;
+      document.getElementById('m-badge-tasks').textContent = STATE.tasks.length;
+      document.getElementById('m-badge-kb').textContent = STATE.knowledge.length;
+      document.getElementById('m-badge-cost').textContent = costStr;
+
+      const workingAgents = STATE.agents.filter(a => a.status === 'working').length;
+      const idleAgents = STATE.agents.filter(a => a.status === 'idle').length;
+      const onlineAgents = workingAgents + idleAgents;
+      document.getElementById('kpi-agents').textContent = `${onlineAgents} / ${STATE.agents.length}`;
+      document.getElementById('kpi-agents-sub').textContent = `${workingAgents} working · ${idleAgents} idle`;
+      document.getElementById('sidebar-agents-count').textContent = `${onlineAgents} online`;
+
+      const inProg = STATE.tasks.filter(t => t.status === 'in_progress').length;
+      const doneTasks = STATE.tasks.filter(t => t.status === 'done').length;
+      const blockedTasks = STATE.tasks.filter(t => t.status === 'blocked').length;
+      document.getElementById('kpi-tasks').textContent = STATE.tasks.length.toLocaleString();
+      document.getElementById('kpi-tasks-sub').textContent = `${inProg} active · ${doneTasks} done${blockedTasks ? ` · ${blockedTasks} blocked` : ''}`;
+
+      document.getElementById('kpi-kb').textContent = STATE.knowledge.length.toLocaleString();
+      document.getElementById('kpi-kb-sub').textContent = `${STATE.transfers.length} graph transfers`;
+
+      document.getElementById('kpi-spend').textContent = costStr;
+      document.getElementById('kpi-spend-sub').textContent = `AI $${aiUsd.toFixed(2)} · Infra $${infraUsd.toFixed(2)}`;
+
+      // Optional Custom Metrics
+      const metrics = STATE.metrics || {};
+      const metricEntries = Object.entries(metrics);
+      const mWrap = document.getElementById('sidebar-metrics-wrap');
+      if (metricEntries.length) {
+        mWrap.classList.remove('hidden');
+        const maxVal = Math.max(1, ...metricEntries.map(([, v]) => Number(v || 0)));
+        document.getElementById('sidebar-metrics').innerHTML = metricEntries.map(([k, v]) => {
+          const num = Number(v || 0);
+          const barW = Math.max(num > 0 ? 4 : 0, Math.round((Math.log10(num + 1) / Math.log10(maxVal + 1)) * 100));
+          return `
+            <div class="space-y-0.5">
+              <div class="flex justify-between gap-2">
+                <span class="text-neutral-500 truncate">${escHtml(k)}</span>
+                <span class="text-neutral-900 font-medium">${num.toLocaleString()}</span>
+              </div>
+              <div class="w-full h-1 rounded-full bg-neutral-100 overflow-hidden">
+                <div class="h-full rounded-full bg-emerald-500/70" style="width:${barW}%"></div>
+              </div>
+            </div>`;
+        }).join('');
+      } else {
+        mWrap.classList.add('hidden');
+      }
+
+      document.getElementById('sidebar-agents').innerHTML = STATE.agents.length ? STATE.agents.map(a => {
+        const dot = a.status === 'working' ? 'bg-emerald-500 pulse-dot' : a.status === 'paused' ? 'bg-amber-500' : a.status === 'idle' ? 'bg-sky-500' : 'bg-neutral-300';
+        const btnLabel = a.paused ? 'Resume' : 'Stop';
+        const btnCls = a.paused
+          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-500/20'
+          : 'bg-white text-neutral-600 border-neutral-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200';
+        return `
+          <div class="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded-md hover:bg-neutral-50 transition-colors">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
+              <span class="truncate text-[11.5px] font-medium text-neutral-800" title="${escHtml(a.agent_id)} (${escHtml(a.owner)}) · ${escHtml(a.status)}">${escHtml(a.agent_id)}</span>
+              <span class="mono text-[9px] px-1 rounded bg-neutral-100 text-neutral-500 shrink-0">${escHtml(a.role || 'worker')}</span>
+            </div>
+            <button onclick="toggleAgentPause('${escHtml(a.agent_id)}', ${!a.paused})" class="mono text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 transition-colors ${btnCls}">${btnLabel}</button>
+          </div>`;
+      }).join('') : '<div class="text-[11px] text-neutral-400 mono">No agents registered yet</div>';
+
+      const roles = STATE.roles || {};
+      const cov = roles.coverage || {};
+      const roleRows = Object.entries(cov)
+        .filter(([, c]) => c.min > 0 || c.live.length || c.paused.length)
+        .map(([r, c]) => `<span class="${c.missing ? 'text-rose-600' : ''}">${escHtml(r)} ${c.live.length}${c.paused.length ? '+' + c.paused.length + 'p' : ''}/${c.min}</span>`)
+        .join(' · ');
+      document.getElementById('sidebar-roles').innerHTML = `
+        <div class="flex items-center justify-between gap-1">
+          <span>Auto-spawn missing roles</span>
+          <button onclick="toggleAutoSpawn(${!roles.auto_spawn})" class="px-1.5 py-0.5 rounded border ${roles.auto_spawn ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-neutral-600 border-neutral-200'}">${roles.auto_spawn ? 'ON' : 'OFF'}</button>
+        </div>
+        <div class="mt-1 leading-relaxed" title="live(+paused)/min per role">${roleRows || 'No role minimums set'}</div>`;
+
+      const paused = STATE.paused?.paused;
+      const pbtn = document.getElementById('pause-btn');
+      pbtn.textContent = paused ? 'RESUME Workers (PAUSED)' : 'Pause All Workers';
+      pbtn.className = paused
+        ? 'w-full flex items-center justify-center gap-2 text-xs py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium transition-colors'
+        : 'w-full flex items-center justify-center gap-2 text-xs py-2 px-3 rounded-lg border border-neutral-300 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 hover:bg-neutral-800 font-medium transition-colors';
+
+      renderTopology();
+      renderTransfers();
+      renderTasks();
+      renderKnowledge();
+      renderCosts();
+      if (ACTIVE_TASK_ID) openInspector(ACTIVE_TASK_ID);
+    }
+
+    // ===== Live Command Graph Topology =====
+    const TP_ROLE_PRESETS = {
+      worker:        { label: 'Workers',     color: '#C98A2B', at: [0.03, 0.07], cols: 2 },
+      scout:         { label: 'Scouts',      color: '#6E9A5E', at: [0.33, 0.05], cols: 1 },
+      researcher:    { label: 'Research',    color: '#5B82B0', at: [0.60, 0.05], cols: 1 },
+      scrum:         { label: 'Scrum',       color: '#C0624E', at: [0.76, 0.36], cols: 1 },
+      'pr-reviewer': { label: 'PR Review',   color: '#8E6BB0', at: [0.76, 0.66], cols: 1 },
+      unblocker:     { label: 'Unblock',     color: '#9A9440', at: [0.04, 0.70], cols: 2 },
+      optimizer:     { label: 'Optimizer',   color: '#0D9488', at: [0.04, 0.40], cols: 1 },
+      outputs:       { label: 'Outputs',     color: '#2E9E73', at: [0.40, 0.76], cols: 2 },
+    };
+    const TP_FALLBACK_COLORS = ['#0284C7', '#9333EA', '#D97706', '#059669', '#E11D48'];
+    const TP_LIVE_MS = 3 * 60 * 1000, TP_ACTIVE_MS = 10 * 60 * 1000, TP_WIN_MS = 60 * 60 * 1000;
+    const TP = { inited: false, cards: new Map(), edges: new Map(), hl: null, lastLatest: null };
+    const tpAgo = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + ' s ago' : s < 3600 ? Math.floor(s / 60) + ' min ago' : Math.floor(s / 3600) + ' h ago'; };
+    const tpTs = (x) => x ? new Date(x).getTime() : 0;
+    const tpShort = (t, n = 34) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+    function tpVerb(t) {
+      const m = { knowledge_read: 'reading Team Brain', knowledge_write: 'posting to Team Brain', data_ingest: 'ingesting data', pr_merged: 'merged', pr_opened: 'opened' };
+      return m[t.payload_type] || m[t.transfer_type] || String(t.payload_type || t.transfer_type || '').replace(/_/g, ' ');
+    }
+
+    function tpRoleCfg(role, idx) {
+      if (TP_ROLE_PRESETS[role]) return TP_ROLE_PRESETS[role];
+      const color = TP_FALLBACK_COLORS[idx % TP_FALLBACK_COLORS.length];
+      const angle = ((idx * 137.5) % 360) * Math.PI / 180;
+      return {
+        label: role.replace(/-/g, ' '),
+        color,
+        at: [Math.max(0.03, Math.min(0.75, 0.42 + Math.cos(angle) * 0.34)), Math.max(0.06, Math.min(0.74, 0.40 + Math.sin(angle) * 0.32))],
+        cols: 1,
+      };
+    }
+
+    function tpInit() {
+      TP.inited = true;
+      const stage = document.getElementById('tp-stage');
+      document.getElementById('tp-full').addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => stage.classList.toggle('tp-full'));
+        else stage.classList.toggle('tp-full');
+      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') stage.classList.remove('tp-full'); });
+      document.addEventListener('fullscreenchange', () => requestAnimationFrame(tpDrawEdges));
+      const rest = document.getElementById('tp-rest'), list = document.getElementById('tp-rest-list');
+      rest.addEventListener('click', () => { list.hidden = !list.hidden; });
+      const clusters = document.getElementById('tp-clusters');
+      clusters.addEventListener('mouseover', (e) => { const c = e.target.closest('.tp-card'); tpHighlight(c ? c.dataset.key : null); });
+      clusters.addEventListener('mouseleave', () => tpHighlight(null));
+      clusters.addEventListener('click', (e) => {
+        const c = e.target.closest('.tp-card');
+        if (c && c.dataset.task) openInspector(c.dataset.task);
+      });
+      if (window.ResizeObserver) new ResizeObserver(() => tpDrawEdges()).observe(stage);
+    }
+
+    function tpHighlight(key) {
+      TP.hl = key;
+      document.getElementById('tp-stage').classList.toggle('tp-hl', !!key);
+      TP.cards.forEach((el, k) => el.classList.toggle('on', k === key));
+      TP.edges.forEach((g, k) => g.classList.toggle('on', k === key));
+    }
+
+    function tpModel() {
+      const now = Date.now(), transfers = STATE.transfers || [], tasks = STATE.tasks || [];
+      const taskById = {}; tasks.forEach(t => { taskById[t.task_id] = t; });
+      const byNode = {};
+      transfers.forEach(t => { [t.from_node, t.to_node].forEach(n => { (byNode[n] = byNode[n] || []).push(t); }); });
+      const groups = {}, resting = [];
+      (STATE.agents || []).forEach(a => {
+        const age = now - tpTs(a.last_heartbeat);
+        if (a.paused || a.status === 'paused' || age > TP_LIVE_MS) {
+          resting.push({ name: a.agent_id, why: a.paused || a.status === 'paused' ? 'paused' : 'stale · ' + tpAgo(age), role: a.role || 'worker' });
+          return;
+        }
+        const mine = (byNode['agent:' + a.agent_id] || []).sort((x, y) => tpTs(y.created_at) - tpTs(x.created_at));
+        const last = mine[0], recent = mine.filter(t => now - tpTs(t.created_at) <= TP_WIN_MS).length;
+        const task = a.current_task_id && taskById[a.current_task_id];
+        const working = a.status === 'working' || !!task;
+        const status = working ? (task ? 'working on ' + tpShort(task.title) : 'working') : last && now - tpTs(last.created_at) < TP_ACTIVE_MS ? tpVerb(last) : 'idle';
+        const role = a.role || 'worker';
+        (groups[role] = groups[role] || []).push({
+          key: 'agent:' + a.agent_id, name: a.agent_id, status, working, task: a.current_task_id || '',
+          weight: recent, active: working || (last && now - tpTs(last.created_at) < TP_ACTIVE_MS),
+          inbound: last ? String(last.from_node).startsWith('knowledge') : false,
+        });
+      });
+      Object.values(groups).forEach(g => g.sort((x, y) => x.name.localeCompare(y.name)));
+
+      const doneTasks = tasks.filter(t => t.status === 'done').length;
+      const prTasks = tasks.filter(t => t.status === 'pr_review').length;
+      const merges = transfers.filter(t => t.to_node === 'repo:main');
+      const lastMerge = merges[0];
+      const metricTotal = Object.values(STATE.metrics || {}).reduce((acc, v) => acc + Number(v || 0), 0);
+      groups.outputs = [
+        {
+          key: 'out:tasks', name: 'shipped',
+          status: `${doneTasks} done · ${prTasks} in review`,
+          working: false, weight: doneTasks, active: doneTasks > 0 || prTasks > 0, inbound: false,
+        },
+        {
+          key: 'out:metrics', name: lastMerge ? 'repo:main' : 'metrics',
+          status: lastMerge
+            ? `${merges.length} merges · ${tpAgo(now - tpTs(lastMerge.created_at))}`
+            : metricTotal ? `${metricTotal.toLocaleString()} custom units` : 'ready for outputs',
+          working: false, weight: merges.length, active: Boolean(lastMerge && now - tpTs(lastMerge.created_at) < TP_ACTIVE_MS), inbound: false,
+        },
+      ];
+      return { groups, resting, latest: transfers[0], now };
+    }
+
+    function tpRenderClusters(groups) {
+      const stage = document.getElementById('tp-stage'), W = stage.clientWidth, H = stage.clientHeight;
+      const wrap = document.getElementById('tp-clusters'), blobs = document.getElementById('tp-blobs');
+      const seenCards = new Set();
+      const roleList = Object.keys(groups);
+
+      wrap.querySelectorAll('[data-role]').forEach(el => { if (!groups[el.dataset.role]?.length) el.remove(); });
+      blobs.querySelectorAll('[data-role]').forEach(el => { if (!groups[el.dataset.role]?.length) el.remove(); });
+
+      roleList.forEach((role, idx) => {
+        const items = groups[role] || [];
+        if (!items.length) return;
+        const cfg = tpRoleCfg(role, idx);
+        let cl = wrap.querySelector(`[data-role="${role}"]`), blob = blobs.querySelector(`[data-role="${role}"]`);
+        if (!cl) {
+          cl = document.createElement('div'); cl.className = 'tp-cluster'; cl.dataset.role = role;
+          cl.innerHTML = `<div class="tp-label" style="color:${cfg.color}"></div><div class="tp-cards"></div>`;
+          wrap.appendChild(cl);
+          blob = document.createElement('div'); blob.className = 'tp-blob'; blob.dataset.role = role; blob.style.background = cfg.color;
+          blobs.appendChild(blob);
+        }
+        const cols = Math.min(cfg.cols, items.length);
+        cl.style.left = (cfg.at[0] * W) + 'px'; cl.style.top = (cfg.at[1] * H) + 'px';
+        const grid = cl.querySelector('.tp-cards'); grid.style.setProperty('--cols', cols);
+        const live = items.filter(i => i.working).length;
+        cl.querySelector('.tp-label').innerHTML = `${escHtml(cfg.label)}<small>${role === 'outputs' ? 'tasks · outputs' : items.length + ' live' + (live ? ' · ' + live + ' working' : '')}</small>`;
+        items.forEach(it => {
+          seenCards.add(it.key);
+          let c = TP.cards.get(it.key);
+          if (!c) {
+            c = document.createElement('div'); c.className = 'tp-card'; c.dataset.key = it.key;
+            c.innerHTML = `<div class="tp-name"><i></i><span></span></div><div class="tp-st"><i></i><span></span></div>`;
+            TP.cards.set(it.key, c);
+          }
+          if (c.parentNode !== grid) grid.appendChild(c);
+          c.dataset.task = it.task || '';
+          c.querySelector('.tp-name i').style.background = cfg.color;
+          c.querySelector('.tp-name span').textContent = it.name;
+          const st = c.querySelector('.tp-st i'); st.className = it.working ? 'work' : it.active ? '' : 'idle';
+          c.querySelector('.tp-st span').textContent = it.status;
+          c.title = `${it.name} — ${it.status}`;
+          c._it = it; c._color = cfg.color;
+        });
+        const w = (cols * 203 + 60), h = (Math.ceil(items.length / cols) * 62 + 90);
+        Object.assign(blob.style, { left: (cfg.at[0] * W - 30) + 'px', top: (cfg.at[1] * H - 30) + 'px', width: w + 'px', height: h + 'px' });
+      });
+      TP.cards.forEach((c, k) => { if (!seenCards.has(k)) { c.remove(); TP.cards.delete(k); } });
+    }
+
+    function tpDrawEdges() {
+      const stage = document.getElementById('tp-stage'); if (!stage) return;
+      const W = stage.clientWidth, H = stage.clientHeight, svg = document.getElementById('topology-svg');
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const hx = W * 0.47, hy = H * 0.47;
+      const hub = document.getElementById('tp-hub'); hub.style.left = hx + 'px'; hub.style.top = hy + 'px';
+      const cap = document.getElementById('tp-hub-cap'); cap.style.left = hx + 'px'; cap.style.top = (hy + 78) + 'px';
+      const sr = stage.getBoundingClientRect(), NS = 'http://www.w3.org/2000/svg', seen = new Set();
+      TP.cards.forEach((c, key) => {
+        const it = c._it; if (!it) return;
+        const r = c.getBoundingClientRect();
+        const left = r.left - sr.left, top = r.top - sr.top;
+        let tx, cy;
+        if (hx > left - 40 && hx < left + r.width + 40) { tx = left + r.width / 2; cy = top > hy ? top : top + r.height; }
+        else { tx = left > hx ? left : left + r.width; cy = top + r.height / 2; }
+        const dx = tx - hx, dy = cy - hy, d = Math.hypot(dx, dy) || 1;
+        const sx = hx + dx / d * 46, sy = hy + dy / d * 46;
+        const mx = (sx + tx) / 2, my = (sy + cy) / 2;
+        const path = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${(mx + (cy - sy) * 0.08).toFixed(1)} ${(my - (tx - sx) * 0.08).toFixed(1)} ${tx.toFixed(1)} ${cy.toFixed(1)}`;
+        let g = TP.edges.get(key);
+        if (!g) {
+          g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'tp-edge');
+          const base = document.createElementNS(NS, 'path'), flow = document.createElementNS(NS, 'path');
+          g.appendChild(base); g.appendChild(flow); svg.appendChild(g); TP.edges.set(key, g);
+        }
+        g.classList.toggle('on', key === TP.hl);
+        const [base, flow] = g.children;
+        const w = Math.min(3.2, 1 + Math.sqrt(it.weight || 0) * 0.45);
+        base.setAttribute('d', path); base.setAttribute('stroke', c._color); base.setAttribute('stroke-width', w.toFixed(2)); base.setAttribute('stroke-opacity', it.active ? 0.55 : 0.28);
+        flow.setAttribute('d', path); flow.setAttribute('stroke', c._color); flow.setAttribute('stroke-width', (w + 1.6).toFixed(2));
+        flow.setAttribute('class', 'tp-flow' + (it.inbound ? ' rev' : '')); flow.style.display = it.active ? '' : 'none';
+        seen.add(key);
+      });
+      TP.edges.forEach((g, k) => { if (!seen.has(k)) { g.remove(); TP.edges.delete(k); } });
+    }
+
+    function renderTopology() {
+      if (!document.getElementById('tp-stage')) return;
+      if (!TP.inited) tpInit();
+      const transfers = STATE.transfers || [];
+      const totalRows = transfers.reduce((a, t) => a + (t.rows_count || 0), 0);
+      const totalBytes = transfers.reduce((a, t) => a + (t.bytes_count || 0), 0);
+      const m = tpModel();
+      const liveAgents = Object.entries(m.groups).filter(([r]) => r !== 'outputs').reduce((a, [, v]) => a + v.length, 0);
+      document.getElementById('flow-summary-pill').textContent =
+        `${liveAgents} live · ${transfers.length} transfers · ${totalRows.toLocaleString()} rows · ${fmtBytes(totalBytes)}`;
+      document.getElementById('topo-updated').textContent = 'updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      tpRenderClusters(m.groups);
+      document.getElementById('tp-hub-sub').textContent = `${(STATE.knowledge || []).length} knowledge nodes`;
+      const cap = document.getElementById('tp-hub-cap');
+      if (m.latest) {
+        const ends = [m.latest.from_node, m.latest.to_node].map(String);
+        const who = (ends.find(n => n.startsWith('agent:')) || ends[0]).replace(/^agent:/, '');
+        cap.innerHTML = `<b>${escHtml(tpVerb(m.latest))}</b> · ${escHtml(who.length > 22 ? who.slice(0, 21) + '…' : who)} · ${tpAgo(m.now - tpTs(m.latest.created_at))}`;
+        const id = m.latest.transfer_id ?? m.latest.created_at;
+        if (TP.lastLatest !== null && TP.lastLatest !== id) {
+          const hub = document.getElementById('tp-hub'); hub.classList.remove('beat'); void hub.offsetWidth; hub.classList.add('beat');
+        }
+        TP.lastLatest = id;
+      } else {
+        cap.textContent = 'waiting for the first agent transfer';
+      }
+      const rest = document.getElementById('tp-rest'), list = document.getElementById('tp-rest-list');
+      rest.hidden = !m.resting.length; rest.textContent = `${m.resting.length} resting ⌄`;
+      list.innerHTML = m.resting.map(r => `<div>${escHtml(r.name)} <span>${escHtml(r.role)} · ${escHtml(r.why)}</span></div>`).join('');
+      if (!m.resting.length) list.hidden = true;
+      requestAnimationFrame(tpDrawEdges);
+    }
+
+    function renderTransfers() {
+      const el = document.getElementById('transfers-table');
+      if (!STATE || !STATE.transfers.length) {
+        el.innerHTML = `<div class="p-8 text-center text-neutral-500 text-xs">No transfers logged yet. Connect an agent with <code class="mono">agent-command register</code> or <code class="mono">BaseWorker</code> to stream live handoffs and knowledge events.</div>`;
+        return;
+      }
+      const list = STATE.transfers.filter(t => {
+        if (TRANSFER_FILTER === 'all') return true;
+        if (TRANSFER_FILTER === 'knowledge') return t.transfer_type === 'knowledge_read' || t.transfer_type === 'knowledge_write';
+        return t.transfer_type === TRANSFER_FILTER;
+      });
+      if (!list.length) {
+        el.innerHTML = `<div class="p-6 text-center text-neutral-500 text-xs">No transfers match this filter.</div>`;
+        return;
+      }
+      const badgeStyle = {
+        agent_handoff: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20',
+        knowledge_write: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',
+        knowledge_read: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',
+        data_ingest: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
+      };
+      el.innerHTML = list.map(t => `
+        <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 hover:bg-neutral-50 transition-colors">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <span class="mono text-[10px] px-1.5 py-0.5 rounded-md border ${badgeStyle[t.transfer_type] || 'bg-neutral-100 text-neutral-600 border-neutral-200'}">${escHtml(t.transfer_type)}</span>
+              <span class="mono text-[11px] text-neutral-800 font-medium break-all">${escHtml(t.from_node)}</span>
+              <span class="text-neutral-400">→</span>
+              <span class="mono text-[11px] text-neutral-800 font-medium break-all">${escHtml(t.to_node)}</span>
+              <span class="text-xs text-neutral-900 font-semibold">· ${escHtml(t.topic)}</span>
+            </div>
+            <div class="text-xs text-neutral-500 mt-1 break-words sm:truncate">${escHtml(t.summary)}</div>
+          </div>
+          <div class="flex items-center justify-between sm:block sm:text-right shrink-0 mono text-[11px] text-neutral-500">
+            <div class="font-medium text-neutral-700">${t.rows_count ? t.rows_count.toLocaleString() + ' items' : ''} ${t.bytes_count ? '· ' + fmtBytes(t.bytes_count) : ''}</div>
+            <div class="text-[10px] text-neutral-400">${new Date(t.created_at).toLocaleTimeString()}</div>
+          </div>
+        </div>`).join('');
+    }
+
+    function setTaskStatusFilter(status) { TASK_STATUS_FILTER = status; renderTasks(); }
+
+    function renderTasks() {
+      if (!STATE) return;
+      const counts = { all: STATE.tasks.length };
+      STATE.tasks.forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1; });
+      const filterDefs = [['all', 'All'], ['in_progress', 'Active'], ['ready', 'Ready'], ['pr_review', 'PR Review'], ['blocked', 'Blocked'], ['done', 'Done'], ['backlog', 'Backlog']];
+      document.getElementById('task-status-filters').innerHTML = filterDefs.map(([key, label]) => {
+        const active = TASK_STATUS_FILTER === key;
+        const cls = active
+          ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 border-neutral-900 dark:border-neutral-100'
+          : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50 hover:text-neutral-900';
+        return `<button type="button" onclick="setTaskStatusFilter('${key}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-medium transition-colors ${cls}"><span>${label}</span><span class="mono text-[10px] opacity-75">${counts[key] || 0}</span></button>`;
+      }).join('');
+
+      const q = ((document.getElementById('task-search') || {}).value || '').toLowerCase().trim();
+      const filtered = STATE.tasks.filter(t => {
+        if (TASK_STATUS_FILTER !== 'all' && t.status !== TASK_STATUS_FILTER) return false;
+        if (!q) return true;
+        return (t.title || '').toLowerCase().includes(q) || (t.phase || '').toLowerCase().includes(q) || (t.assigned_agent_id || '').toLowerCase().includes(q) || (t.status || '').toLowerCase().includes(q);
+      });
+      document.getElementById('tasks-shown-count').textContent = `${filtered.length} of ${STATE.tasks.length} tasks`;
+
+      const dot = { ready: 'bg-sky-500', backlog: 'bg-neutral-300', in_progress: 'bg-blue-600 pulse-dot', blocked: 'bg-rose-500', pr_review: 'bg-amber-500', done: 'bg-emerald-500' };
+      const statusPill = {
+        ready: 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20',
+        backlog: 'bg-neutral-100 text-neutral-500 border-neutral-200',
+        in_progress: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20',
+        blocked: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20',
+        pr_review: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',
+        done: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
+      };
+      document.getElementById('tasks-table').innerHTML = filtered.length ? filtered.map(t => `
+        <div onclick="openInspector('${t.task_id}')" class="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 hover:bg-neutral-50 cursor-pointer transition-colors group">
+          <div class="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0 mt-1.5 sm:mt-0 ${dot[t.status] || 'bg-neutral-400'}"></span>
+            <span class="hidden sm:inline mono text-[10.5px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500 shrink-0">${escHtml(t.phase)}</span>
+            <span class="font-medium text-neutral-900 break-words sm:truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">${escHtml(t.title)}</span>
+          </div>
+          <div class="flex items-center flex-wrap gap-2 pl-4 sm:pl-0 shrink-0 mono text-[11px]">
+            <span class="px-1.5 py-0.5 rounded-md text-[10px] ${t.difficulty === 'easy' ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400' : 'bg-violet-500/10 text-violet-700 dark:text-violet-400'}">${escHtml(t.difficulty || 'medium')}</span>
+            ${t.assigned_agent_id ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700"><span>${escHtml(t.assigned_agent_id)}</span><span class="text-neutral-400">${t.progress_pct}%</span></span>` : '<span class="text-neutral-400 text-[10.5px]">unassigned</span>'}
+            <span class="uppercase text-[10px] px-2 py-0.5 rounded-full border ${statusPill[t.status] || 'bg-neutral-100 text-neutral-600 border-neutral-200'}">${escHtml(t.status)}</span>
+            <span class="hidden sm:inline text-neutral-300 group-hover:text-neutral-500">›</span>
+          </div>
+        </div>`).join('') : '<div class="p-8 text-center text-xs text-neutral-500">No tasks match the current filter.</div>';
+    }
+
+    function openInspector(taskId) {
+      ACTIVE_TASK_ID = taskId;
+      const t = STATE.tasks.find(x => x.task_id === taskId);
+      if (!t) return;
+      const tLogs = STATE.logs.filter(l => l.task_id === taskId);
+      document.getElementById('inspector-backdrop').classList.remove('hidden');
+      document.getElementById('inspector').classList.remove('hidden');
+      document.getElementById('inspector-body').innerHTML = `
+        <div class="space-y-2">
+          <div class="flex items-center gap-2 mono text-[10.5px] text-neutral-500">
+            <span class="px-2 py-0.5 rounded-md bg-neutral-100">${escHtml(t.phase)}</span>
+            <span class="uppercase font-semibold text-blue-600 dark:text-blue-400">${escHtml(t.status)}</span>
+          </div>
+          <h2 class="font-semibold text-base text-neutral-900 leading-snug">${escHtml(t.title)}</h2>
+          <p class="text-xs text-neutral-600 leading-relaxed">${escHtml(t.description || 'No description.')}</p>
+        </div>
+
+        <div class="rounded-xl bg-neutral-50/70 border border-neutral-200 p-3.5 space-y-2 text-xs mono">
+          <div class="flex justify-between gap-2"><span class="text-neutral-400">Agent</span><span class="truncate font-medium text-neutral-900">${escHtml(t.assigned_agent_id || '—')}</span></div>
+          <div class="flex justify-between gap-2 items-center">
+            <span class="text-neutral-400">Progress</span>
+            <div class="flex items-center gap-2">
+              <div class="w-24 h-1.5 rounded-full bg-neutral-200 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${Number(t.progress_pct || 0)}%"></div></div>
+              <span class="font-medium text-neutral-900">${t.progress_pct}%</span>
+            </div>
+          </div>
+          <div class="flex justify-between gap-2"><span class="text-neutral-400">Branch</span><span class="truncate text-neutral-800">${escHtml(t.branch_name || '—')}</span></div>
+          ${t.pr_url ? `<div class="flex justify-between gap-2"><span class="text-neutral-400">PR</span><a href="${escHtml(t.pr_url)}" target="_blank" rel="noopener" class="text-blue-600 dark:text-blue-400 hover:underline font-medium">Open PR ↗</a></div>` : ''}
+        </div>
+
+        ${t.blocked_question ? `
+          <div class="bg-rose-500/10 border border-rose-500/25 rounded-xl p-3.5 text-xs text-rose-700 dark:text-rose-300 space-y-2.5 break-words">
+            <div><strong>Human Input Needed:</strong> ${escHtml(t.blocked_question)}</div>
+            <div class="flex gap-2">
+              <button onclick="unblockTask('${t.task_id}', 'ready')" class="px-2.5 py-1 rounded-md bg-neutral-900 text-white text-[11px] font-medium hover:bg-neutral-800">Requeue as Ready</button>
+              <button onclick="unblockTask('${t.task_id}', 'done')" class="px-2.5 py-1 rounded-md border border-neutral-300 bg-white text-neutral-700 text-[11px] font-medium hover:bg-neutral-50">Mark Done</button>
+            </div>
+          </div>` : ''}
+
+        <div class="border-t border-neutral-100 pt-4">
+          <div class="mono text-[10px] uppercase tracking-[0.07em] text-neutral-400 mb-3">Execution Trace (${tLogs.length})</div>
+          <div class="space-y-2.5 mono text-[11px]">
+            ${tLogs.length ? tLogs.map(l => `
+              <div class="p-3 rounded-lg bg-neutral-50 border border-neutral-200 break-words">
+                <div class="flex items-center justify-between text-[10px] text-neutral-400 mb-1">
+                  <span class="font-medium text-neutral-600">${escHtml(l.agent_id || 'system')}</span>
+                  <span>${new Date(l.created_at).toLocaleTimeString()}</span>
+                </div>
+                <div class="text-neutral-800 leading-relaxed">${escHtml(l.message)}</div>
+              </div>`).join('') : '<div class="text-neutral-400">No execution trace logged yet.</div>'}
+          </div>
+        </div>`;
+    }
+
+    function closeInspector() {
+      ACTIVE_TASK_ID = null;
+      document.getElementById('inspector').classList.add('hidden');
+      document.getElementById('inspector-backdrop').classList.add('hidden');
+    }
+
+    function setKbTypeFilter(type) { KB_TYPE_FILTER = type; renderKnowledge(); }
+    function filterKbByTag(tag) { document.getElementById('kb-filter').value = tag; renderKnowledge(); }
+
+    function renderKnowledge() {
+      if (!STATE) return;
+      const types = ['all', ...Array.from(new Set(STATE.knowledge.map(e => e.entry_type).filter(Boolean)))];
+      document.getElementById('kb-type-filters').innerHTML = types.map(tp => {
+        const active = KB_TYPE_FILTER === tp;
+        const cls = active
+          ? 'bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 border-neutral-900 dark:border-neutral-100'
+          : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50';
+        return `<button type="button" onclick="setKbTypeFilter('${escHtml(tp)}')" class="mono text-[10.5px] px-2 py-0.5 rounded-md border transition-colors ${cls}">${escHtml(tp)}</button>`;
+      }).join('');
+
+      const q = (document.getElementById('kb-filter').value || '').toLowerCase().trim();
+      const entries = STATE.knowledge.filter(e => {
+        if (KB_TYPE_FILTER !== 'all' && e.entry_type !== KB_TYPE_FILTER) return false;
+        return !q || e.topic.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q) || (e.tags || []).some(t => t.toLowerCase().includes(q));
+      });
+      document.getElementById('knowledge-list').innerHTML = entries.length ? entries.map(e => `
+        <div class="surface-card rounded-xl p-4 space-y-2.5 hover:border-neutral-300 transition-colors flex flex-col justify-between">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <span class="font-semibold text-[13.5px] text-neutral-900 leading-snug break-words">${escHtml(e.topic)}</span>
+              <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">${escHtml(e.entry_type)}</span>
+            </div>
+            <p class="text-xs text-neutral-600 leading-relaxed break-words">${escHtml(e.summary)}</p>
+            <div class="flex flex-wrap gap-1.5">${(e.tags || []).map(t => `<button type="button" onclick="filterKbByTag('${escHtml(t)}')" class="mono text-[10px] px-1.5 py-0.5 rounded-md bg-neutral-100 text-neutral-600 hover:bg-neutral-200">#${escHtml(t)}</button>`).join('')}</div>
+          </div>
+          <div class="pt-2.5 border-t border-neutral-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-[10.5px] mono text-neutral-500">
+            <span>Author: <span class="text-neutral-800">${escHtml(e.author_agent)}</span> (${escHtml(e.owner)})</span>
+            <span class="text-emerald-700 dark:text-emerald-400">Consumed by: ${(e.consumed_by || []).length ? escHtml(e.consumed_by.join(', ')) : '0 agents'}</span>
+          </div>
+        </div>`).join('') : '<div class="md:col-span-2 text-xs text-neutral-500 surface-card rounded-xl p-8 text-center">No knowledge nodes yet. Agents save findings via <code class="mono">agent-command kb-save</code>.</div>';
+    }
+
+    function renderCosts() {
+      const ai = STATE.ai_cost || {};
+      const runs = Number(ai.total_runs || 0);
+      const distinctTasks = Number(ai.distinct_tasks || 0);
+      const actualRuns = Number(ai.actual_runs || 0);
+      const totalAi = Number(ai.total_cost_usd || 0);
+      const avgAi = Number(ai.avg_cost_per_task_usd || 0);
+      const avgRun = Number(ai.avg_cost_per_run_usd || 0);
+      const inTok = Number(ai.total_input_tokens || 0);
+      const cacheTok = Number(ai.total_cache_read_tokens || 0);
+      const outTok = Number(ai.total_output_tokens || 0);
+
+      document.getElementById('ai-avg-cost').textContent = `$${avgAi.toFixed(4)}`;
+      document.getElementById('ai-total-runs').textContent = `${distinctTasks} tasks · ${runs} runs (${actualRuns} actual · $${avgRun.toFixed(4)}/run)`;
+      document.getElementById('ai-total-cost').textContent = `$${totalAi.toFixed(4)}`;
+      document.getElementById('ai-total-tokens').textContent = fmtTokens(inTok + cacheTok + outTok);
+      document.getElementById('ai-token-split').textContent = cacheTok > 0
+        ? `${fmtTokens(inTok)} in · ${fmtTokens(cacheTok)} cache · ${fmtTokens(outTok)} out`
+        : `${fmtTokens(inTok)} in · ${fmtTokens(outTok)} out`;
+      document.getElementById('ai-avg-duration').textContent = fmtDur(ai.avg_duration_sec || 0);
+
+      const byAgent = ai.by_agent || [];
+      const maxAgentCost = Math.max(0.0001, ...byAgent.map(a => Number(a.total_cost_usd || 0)));
+      document.getElementById('ai-agent-breakdown').innerHTML = byAgent.length ? byAgent.map(a => {
+        const tok = Number(a.input_tokens || 0) + Number(a.cache_read_tokens || 0) + Number(a.output_tokens || 0);
+        const pct = Math.max(3, Math.round((Number(a.total_cost_usd || 0) / maxAgentCost) * 100));
+        return `
+          <div class="py-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-medium text-neutral-900 truncate">${escHtml(a.agent_id)} <span class="text-neutral-400 font-normal">(${escHtml(a.owner)})</span></div>
+                <div class="mono text-[10px] text-neutral-500">${a.runs} runs · avg ${fmtDur(a.avg_duration_sec)} · ${fmtTokens(tok)} tok</div>
+              </div>
+              <div class="text-right mono shrink-0">
+                <div class="font-semibold text-neutral-900">$${Number(a.avg_cost_usd).toFixed(4)}<span class="text-[10px] text-neutral-400">/run</span></div>
+                <div class="text-[10px] text-emerald-700 dark:text-emerald-400">$${Number(a.total_cost_usd).toFixed(4)} total</div>
+              </div>
+            </div>
+            <div class="w-full h-1 rounded-full bg-neutral-100 overflow-hidden"><div class="h-full rounded-full bg-emerald-500/75" style="width:${pct}%"></div></div>
+          </div>`;
+      }).join('') : '<div class="py-3 text-neutral-500">No AI runs recorded yet.</div>';
+
+      const byModel = ai.by_model || [];
+      const maxModelCost = Math.max(0.0001, ...byModel.map(m => Number(m.total_cost_usd || 0)));
+      document.getElementById('ai-model-breakdown').innerHTML = byModel.length ? byModel.map(m => {
+        const tok = Number(m.input_tokens || 0) + Number(m.cache_read_tokens || 0) + Number(m.output_tokens || 0);
+        const pct = Math.max(3, Math.round((Number(m.total_cost_usd || 0) / maxModelCost) * 100));
+        return `
+          <div class="py-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="mono font-medium text-neutral-900 truncate">${escHtml(m.model)}</div>
+                <div class="mono text-[10px] text-neutral-500">${m.runs} runs${tok ? ` · ${fmtTokens(tok)} tok` : ''}</div>
+              </div>
+              <div class="text-right mono shrink-0">
+                <div class="font-semibold text-neutral-900">$${Number(m.avg_cost_usd).toFixed(4)}<span class="text-[10px] text-neutral-400">/run</span></div>
+                <div class="text-[10px] text-emerald-700 dark:text-emerald-400">$${Number(m.total_cost_usd).toFixed(4)} total</div>
+              </div>
+            </div>
+            <div class="w-full h-1 rounded-full bg-neutral-100 overflow-hidden"><div class="h-full rounded-full bg-blue-500/75" style="width:${pct}%"></div></div>
+          </div>`;
+      }).join('') : '<div class="py-3 text-neutral-500">No model usage recorded yet.</div>';
+
+      const recent = ai.recent_runs || [];
+      document.getElementById('ai-recent-runs').innerHTML = recent.length ? recent.map(r => {
+        const tok = Number(r.input_tokens || 0) + Number(r.cache_read_tokens || 0) + Number(r.output_tokens || 0);
+        return `
+          <div class="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 hover:bg-neutral-50">
+            <div class="min-w-0">
+              <div class="font-medium text-neutral-900 truncate">${escHtml(r.task_title || r.task_id || 'Ad-hoc run')}</div>
+              <div class="mono text-[10px] text-neutral-500 mt-0.5">${escHtml(r.agent_id)} · ${escHtml(r.model)} · ${fmtDur(r.duration_sec)} · ${fmtTokens(tok)} tok</div>
+            </div>
+            <div class="flex items-center justify-between sm:block sm:text-right mono shrink-0">
+              <div class="font-semibold text-emerald-700 dark:text-emerald-400">$${Number(r.estimated_cost_usd).toFixed(4)}</div>
+              <div class="text-[10px] text-neutral-400">${escHtml(r.status)} · ${new Date(r.created_at).toLocaleTimeString()}</div>
+            </div>
+          </div>`;
+      }).join('') : '<div class="p-6 text-center text-neutral-500">No runs recorded yet.</div>';
+
+      const c = STATE.infra_cost || { month: '', mtd_usd: 0, budget_usd: 50, breakdown: [] };
+      const pct = Math.min(100, (c.mtd_usd / (c.budget_usd || 1)) * 100);
+      document.getElementById('infra-month-label').textContent = c.month;
+      document.getElementById('infra-mtd-big').textContent = `$${c.mtd_usd.toFixed(2)} / $${c.budget_usd.toFixed(2)}`;
+      document.getElementById('infra-bar').style.width = pct + '%';
+      document.getElementById('infra-breakdown').innerHTML = c.breakdown.length ? c.breakdown.map(b => `
+        <div class="flex justify-between gap-2 py-2">
+          <span class="break-words">${escHtml(b.service_name)} <span class="text-neutral-400">(${escHtml(b.owner_label)})</span></span>
+          <span class="mono font-medium shrink-0">$${Number(b.total_usd).toFixed(4)}</span>
+        </div>`).join('') : '<div class="py-3 text-neutral-500">No cloud infra spend recorded ($0.00).</div>';
+    }
+
+    async function toggleAgentPause(agentId, paused) {
+      await fetch(`/api/agents/${encodeURIComponent(agentId)}/pause`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused })
+      });
+      loadState();
+    }
+
+    async function toggleAutoSpawn(enabled) {
+      await fetch('/api/roles/policy', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ auto_spawn: enabled })
+      });
+      loadState();
+    }
+
+    async function togglePause() {
+      const next = !(STATE?.paused?.paused);
+      await fetch('/api/system/pause', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused: next, reason: next ? 'Paused via Mission Control UI' : null })
+      });
+      loadState();
+    }
+
+    async function unblockTask(taskId, nextStatus) {
+      await fetch(`/api/tasks/${encodeURIComponent(taskId)}/unblock`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent_id: 'human', next_status: nextStatus })
+      });
+      loadState();
+    }
+
+    async function submitNewTask() {
+      const title = document.getElementById('nt-title').value.trim();
+      if (!title) return;
+      const skills = document.getElementById('nt-skills').value.split(',').map(s => s.trim()).filter(Boolean);
+      await fetch('/api/tasks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          description: document.getElementById('nt-desc').value.trim(),
+          phase: document.getElementById('nt-phase').value.trim() || 'General',
+          difficulty: document.getElementById('nt-difficulty').value || 'medium',
+          required_skills: skills,
+          status: 'ready'
+        })
+      });
+      closeNewTaskModal();
+      document.getElementById('nt-title').value = '';
+      document.getElementById('nt-desc').value = '';
+      loadState();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeNewTaskModal(); closeInspector(); closeDrawer(); return; }
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tabMap = { '1': 'flow', '2': 'tasks', '3': 'knowledge', '4': 'costs' };
+      if (tabMap[e.key]) { e.preventDefault(); switchTab(tabMap[e.key]); }
+      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openNewTaskModal(); }
+      else if (e.key === '/') {
+        const target = ACTIVE_TAB === 'tasks' ? document.getElementById('task-search')
+          : ACTIVE_TAB === 'knowledge' ? document.getElementById('kb-filter') : null;
+        if (target) { e.preventDefault(); target.focus(); }
+      }
+    });
+
+    loadState();
+    setInterval(loadState, 4000);
+  </script>
+</body>
+</html>
